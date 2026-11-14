@@ -1,0 +1,78 @@
+Cria uma aplicação web completa chamada **LeadRadar**: uma ferramenta de prospecção que encontra empresas sem website (ou com um website fraco) e entrega ao utilizador tudo o que precisa para lhes produzir e vender um site. O público-alvo são freelancers e agências web em Portugal e no Brasil. A interface deve estar em português, com design moderno, limpo e profissional, e funcionar bem em desktop e em celular.
+
+## 1. Autenticação e perfis de acesso
+
+Não uses 2FA em nenhum login. Há dois tipos de conta:
+
+### Dono (administrador, conta única)
+- O login do dono pede DUAS senhas diferentes, em sequência:
+  1. Primeiro ecrã: e-mail + senha 1
+  2. Segundo ecrã (só aparece se a senha 1 estiver correta): senha 2
+- Valores das senhas:
+  - Senha 1: Gui200901.
+  - Senha 2: 200901
+- As senhas NUNCA podem ficar em texto puro no código nem no frontend. Guarda-as como hash (bcrypt ou argon2) em variáveis de ambiente (OWNER_PASSWORD_1_HASH e OWNER_PASSWORD_2_HASH) ou na base de dados. A verificação é feita sempre no servidor.
+- O dono tem acesso total: todas as funcionalidades, todos os leads e contactos de todos os funcionários, gestão de funcionários (criar, editar, desativar, redefinir a senha), configurações e um painel de métricas da equipa.
+
+### Funcionário
+- Login normal com e-mail + uma senha. As contas são criadas pelo dono (não há registo público).
+- Pode pesquisar empresas, ver diagnósticos e pontuações, gerar mensagens e gerir o seu próprio funil de contactos.
+- Não tem acesso à gestão de utilizadores, às configurações nem aos leads dos outros funcionários (a não ser os que o dono lhe atribuir).
+
+### Regras gerais de segurança
+- Sessões em cookie httpOnly e seguro, com expiração.
+- Limite de tentativas de login (ex.: bloqueio temporário após 5 falhas) para compensar a ausência de 2FA.
+- Todas as rotas e APIs são protegidas por perfil, verificado no servidor.
+- Funcionários desativados perdem o acesso de imediato.
+
+## 2. Funcionalidades principais
+
+### 2.1 Pesquisa
+- O utilizador escolhe um nicho (ex.: "Esteticista") e uma cidade (ex.: "Lisboa").
+- A ferramenta procura as empresas através do Google (Google Places API) e devolve o nome, a morada, o telefone, o website, a avaliação média, o número de avaliações, a categoria e os links das redes sociais, quando existirem.
+- Guarda o histórico de pesquisas.
+
+### 2.2 Diagnóstico
+Para cada empresa, verifica:
+- Se tem website.
+- Se tiver: se usa HTTPS (é seguro), se é rápido (tempo de carregamento / PageSpeed) e se está adaptado a celular (responsivo / viewport).
+- Se a empresa só tem presença no Facebook ou no Instagram (marcar como "Só redes sociais").
+- Mostra o resultado com etiquetas visuais claras: Sem site / Só redes sociais / Site fraco / Site OK.
+
+### 2.3 Pontuação de 0 a 100
+- Cada empresa recebe uma nota de oportunidade de 0 a 100.
+- Quem tem boas avaliações e muitas avaliações, mas não tem site, fica no topo: tem clientes, mas está a perder vendas online.
+- Cada nota vem com uma explicação legível, por exemplo: "+40 sem website · +25 avaliação 4,8 com 120 avaliações · +15 só Instagram".
+- A lista pode ser ordenada e filtrada pela pontuação, pelo diagnóstico e pela cidade.
+
+### 2.4 Abordagem com IA
+- Botão "Gerar mensagem": a IA escreve uma mensagem curta e personalizada que usa um dado real da empresa.
+  Exemplo: "Reparei que divulgam os tratamentos só pelo Instagram. Quem pesquisa 'esteticista em Lisboa' no Google não vos encontra e acaba por marcar noutro sítio."
+- Escolha de canal: WhatsApp (abre um link wa.me com a mensagem preenchida) ou e-mail (abre mailto: ou copia o texto).
+- Escolha de variante de idioma: português de Portugal ou português do Brasil.
+- A mensagem pode ser editada antes de enviar.
+
+### 2.5 Acompanhamento (CRM)
+- Painel em formato Kanban com as fases: Contactado → Respondeu → Reunião → Proposta → Ganho (e também "Perdido").
+- Cada lead tem um histórico de interações, notas, a data do próximo follow-up e o funcionário responsável.
+- Arrastar e largar entre fases.
+- O dono vê métricas: leads por fase, taxa de conversão e desempenho por funcionário.
+
+## 3. Funcionalidades futuras (deixar a estrutura preparada, com o rótulo "Em breve")
+- **Prévia automática do site**: gerar uma maqueta do site de cada empresa (com o nome, os serviços, as avaliações e as fotos), para o vendedor chegar com o produto já feito e não só com uma proposta.
+- **Modelo SaaS por subscrição**: planos para freelancers e agências em Portugal (EUR) e no Brasil (BRL), com limites de pesquisas por plano.
+
+## 4. Páginas
+- Landing page pública: apresenta o LeadRadar, explica como funciona nos 5 passos (Pesquisa, Diagnóstico, Pontuação, Abordagem, Acompanhamento), tem uma secção "Em breve" e um botão "Entrar".
+- Login (com o fluxo de duas senhas para o dono).
+- Dashboard (resumo e métricas).
+- Pesquisa e lista de resultados.
+- Detalhe da empresa (diagnóstico, pontuação explicada, gerador de mensagem).
+- Funil / CRM (Kanban).
+- Gestão de funcionários (só para o dono).
+- Configurações (só para o dono): chaves de API (Google Places, IA), idioma predefinido.
+
+## 5. Técnico
+- Base de dados com as tabelas: users (com o papel owner/employee), searches, businesses, diagnostics, scores, messages, leads, interactions.
+- Chaves de API em variáveis de ambiente, nunca no frontend.
+- Dados de exemplo (seed) para a app poder ser demonstrada sem chaves de API configuradas.
