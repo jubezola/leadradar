@@ -1,0 +1,97 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: var(--font-geist), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+
+  --color-ink-950: #070b14;
+  --color-ink-900: #0b1220;
+  --color-ink-800: #131c2e;
+  --color-ink-700: #1f2a40;
+  --color-ink-600: #334058;
+  --color-ink-500: #55627a;
+  --color-ink-400: #7d889c;
+  --color-ink-300: #a9b2c3;
+  --color-ink-200: #d3d9e3;
+  --color-ink-100: #e8ecf2;
+  --color-ink-50: #f4f6f9;
+
+  --color-signal-50: #ebfbf3;
+  --color-signal-100: #cff5e2;
+  --color-signal-300: #6fe2ae;
+  --color-signal-400: #3dd492;
+  --color-signal-500: #17b877;
+  --color-signal-600: #0e955f;
+  --color-signal-700: #0d7550;
+
+  --color-warm-50: #fff7e8;
+  --color-warm-100: #ffecc4;
+  --color-warm-500: #e59a0c;
+  --color-warm-700: #a3660a;
+
+  --color-hot-50: #fff0ee;
+  --color-hot-100: #ffdcd6;
+  --color-hot-500: #e5482f;
+  --color-hot-700: #b0301b;
+
+  --shadow-card: 0 1px 2px rgb(11 18 32 / 0.04), 0 4px 16px -6px rgb(11 18 32 / 0.08);
+}
+
+:root {
+  color-scheme: light;
+}
+
+body {
+  background: var(--color-ink-50);
+  color: var(--color-ink-900);
+  font-feature-settings: "ss01", "cv11";
+  -webkit-font-smoothing: antialiased;
+}
+
+@utility card {
+  @apply rounded-2xl border border-ink-100 bg-white shadow-card;
+}
+@utility btn {
+  @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-medium transition
+    disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-signal-500;
+}
+@utility btn-primary {
+  @apply btn bg-ink-900 text-white hover:bg-ink-700;
+}
+@utility btn-signal {
+  @apply btn bg-signal-500 text-white hover:bg-signal-600;
+}
+@utility btn-ghost {
+  @apply btn border border-ink-200 bg-white text-ink-800 hover:border-ink-300 hover:bg-ink-50;
+}
+@utility input {
+  @apply w-full rounded-xl border border-ink-200 bg-white px-3.5 py-2.5 text-sm text-ink-900 placeholder:text-ink-400
+    outline-none transition focus:border-signal-500 focus:ring-4 focus:ring-signal-100;
+}
+@utility label {
+  @apply mb-1.5 block text-xs font-medium uppercase tracking-wide text-ink-500;
+}
+
+@keyframes sweep {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.radar-sweep {
+  animation: sweep 6s linear infinite;
+}
+@keyframes ping-soft {
+  0% { transform: scale(0.6); opacity: 0.9; }
+  100% { transform: scale(2.4); opacity: 0; }
+}
+.blip::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  background: currentColor;
+  animation: ping-soft 2.4s ease-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .radar-sweep, .blip::after { animation: none; }
+}

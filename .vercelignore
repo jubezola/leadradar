@@ -1,0 +1,7 @@
+# Nunca enviar para a Vercel: segredos e dados locais
+.env*.local
+.env
+data/
+*.db
+*.db-*
+prompt-leadradar.txt

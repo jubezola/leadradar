@@ -1,0 +1,22 @@
+node_modules/
+.next/
+out/
+next-env.d.ts
+*.tsbuildinfo
+
+# segredos e dados locais
+.env
+.env.local
+.env*.local
+data/*.db
+data/*.db-*
+
+.DS_Store
+Thumbs.db
+
+# CSS gerado (npm run css)
+src/app/globals.css
+
+.vercel
+.env*
+!.env.example
