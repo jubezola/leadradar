@@ -3,7 +3,7 @@ import { all, batch, get, run } from "./db";
 import type { User } from "./auth";
 import { refreshPlace, searchPlaces, type FoundBusiness, type SearchDepth } from "./places";
 import { searchOsm } from "./osm";
-import { type DemoBusiness } from "./demo";
+import { demoSearch, type DemoBusiness } from "./demo";
 import { diagnoseWebsite, socialPlatformOf, type DiagnosisResult } from "./diagnose";
 import { computeScore } from "./score";
 import { getSetting, SETTING_KEYS } from "./settings";
@@ -136,14 +136,18 @@ export async function runSearch(user: User, nicheRaw: string, cityRaw: string, d
   // A coluna "source" só aceita google|demo: dados OSM são reais, ficam como "google" (não-demo).
   let googleError: Error | null = null;
   found = [];
-  if (placesKey) {
+  // Só para testes automáticos locais: empresas fictícias, sem rede.
+  if (process.env.LEADRADAR_FAKE_SEARCH === "1" && !process.env.VERCEL) {
+    found = demoSearch(niche, city, 40);
+    source = "demo";
+  } else if (placesKey) {
     try {
       ({ businesses: found, requests } = await searchPlaces(placesKey, niche, city, depth, country));
     } catch (e) {
       googleError = e as Error;
     }
   }
-  if (!found.length) {
+  if (!found.length && source !== "demo") {
     try {
       const osm = await searchOsm(niche, city, country);
       found = osm.businesses;

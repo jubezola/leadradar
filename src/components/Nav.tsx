@@ -2,13 +2,14 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LayoutDashboard, Search, KanbanSquare, Users, Settings, Sparkles, BookUser } from "lucide-react";
+import { LayoutDashboard, Search, KanbanSquare, Users, Settings, Sparkles, BookUser, Radar } from "lucide-react";
 
 const ITEMS = [
-  { href: "/app", label: "Painel", icon: LayoutDashboard, exact: true },
+  { href: "/app", label: "Prospetar", icon: Radar, exact: true },
+  { href: "/app/painel", label: "Painel", icon: LayoutDashboard },
   { href: "/app/pesquisa", label: "Pesquisa", icon: Search },
   { href: "/app/contatos", label: "Contatos", icon: BookUser },
-  { href: "/app/funil", label: "Funil", icon: KanbanSquare },
+  { href: "/app/funil", label: "CRM", icon: KanbanSquare },
   { href: "/app/em-breve", label: "Em breve", icon: Sparkles },
   { href: "/app/equipa", label: "Equipa", icon: Users, owner: true },
   { href: "/app/configuracoes", label: "Configurações", icon: Settings, owner: true },

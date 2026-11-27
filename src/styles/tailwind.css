@@ -95,3 +95,12 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .radar-sweep, .blip::after { animation: none; }
 }
+
+/* Funil: anel a pulsar no passo ativo (desligado com prefers-reduced-motion). */
+@keyframes funil-ring {
+  0% { box-shadow: 0 0 0 0 rgb(61 212 146 / 0.5); }
+  100% { box-shadow: 0 0 0 10px rgb(61 212 146 / 0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  [class*="funil-ring"] { animation: none !important; }
+}

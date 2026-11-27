@@ -61,8 +61,8 @@ export function DailyLimitWidget({ sent, limit }: { sent: number; limit: number 
       onPointerMove={onMove}
       onPointerUp={onUp}
       onPointerCancel={onUp}
-      style={pos ? { left: pos.x, top: pos.y } : { left: 8, top: "50%", transform: "translateY(-50%)" }}
-      className="fixed z-[9999] w-44 cursor-grab touch-none select-none rounded-xl border border-white/10 bg-ink-950/95 p-3 text-white shadow-2xl backdrop-blur active:cursor-grabbing"
+      style={pos ? { left: pos.x, top: pos.y } : undefined}
+      className={`${pos ? "" : "bottom-2 right-2 md:bottom-auto md:right-auto md:left-2 md:top-1/2 md:-translate-y-1/2"} fixed z-[9999] w-44 cursor-grab touch-none select-none rounded-xl border border-white/10 bg-ink-950/95 p-3 text-white shadow-2xl backdrop-blur active:cursor-grabbing`}
       title="Arrasta para mudar de lugar"
     >
       <div className="flex items-center gap-1.5 text-xs text-ink-300">

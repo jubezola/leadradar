@@ -163,6 +163,81 @@ CREATE TABLE IF NOT EXISTS stripe_events (
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+-- ===== Funil de prospeção (Encontradas → Escritas → Enviadas → Respostas) =====
+CREATE TABLE IF NOT EXISTS funnel_campaigns (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  niche TEXT NOT NULL,
+  city TEXT NOT NULL,
+  country TEXT NOT NULL DEFAULT 'PT',
+  depth TEXT NOT NULL DEFAULT 'normal',
+  search_id INTEGER REFERENCES searches(id),
+  estado TEXT NOT NULL CHECK (estado IN ('a_correr','concluida','cancelada','erro')),
+  request_key TEXT NOT NULL UNIQUE,
+  ignoradas INTEGER NOT NULL DEFAULT 0,
+  invalidas INTEGER NOT NULL DEFAULT 0,
+  com_site INTEGER NOT NULL DEFAULT 0,
+  cursor INTEGER NOT NULL DEFAULT 0,
+  total INTEGER,
+  tentativas INTEGER NOT NULL DEFAULT 0,
+  lock_until INTEGER,
+  erro TEXT,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_funnel_one_running ON funnel_campaigns(user_id) WHERE estado = 'a_correr';
+
+CREATE TABLE IF NOT EXISTS funnel_leads (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  campanha_id INTEGER NOT NULL REFERENCES funnel_campaigns(id),
+  business_id INTEGER NOT NULL UNIQUE REFERENCES businesses(id),
+  place_id TEXT NOT NULL UNIQUE,
+  telefone_e164 TEXT NOT NULL UNIQUE,
+  tipo_tel TEXT NOT NULL CHECK (tipo_tel IN ('movel','fixo')),
+  pais TEXT NOT NULL CHECK (pais IN ('PT','BR')),
+  site_tipo TEXT NOT NULL CHECK (site_tipo IN ('nenhum','so_redes')),
+  etapa TEXT NOT NULL DEFAULT 'encontrada' CHECK (etapa IN ('encontrada','escrita','enviada','respondida')),
+  resultado TEXT CHECK (resultado IN ('interessado','reuniao','sem_interesse')),
+  mensagem TEXT,
+  mensagem_origem TEXT CHECK (mensagem_origem IN ('ia','template','editada')),
+  variante INTEGER NOT NULL DEFAULT 0,
+  falha_escrita TEXT,
+  escrita_lock INTEGER,
+  canal TEXT CHECK (canal IN ('whatsapp','chamada')),
+  enviada_em INTEGER,
+  enviada_por INTEGER REFERENCES users(id),
+  respondida_em INTEGER,
+  nota TEXT,
+  followup_em INTEGER,
+  invalido INTEGER NOT NULL DEFAULT 0,
+  excluida INTEGER NOT NULL DEFAULT 0,
+  atribuida_a INTEGER NOT NULL REFERENCES users(id),
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_funnel_leads_camp ON funnel_leads(campanha_id, etapa);
+CREATE INDEX IF NOT EXISTS idx_funnel_leads_owner ON funnel_leads(atribuida_a, etapa);
+
+-- Lista de exclusão: "sem interesse", "não contactar" e números errados nunca voltam a aparecer.
+CREATE TABLE IF NOT EXISTS funnel_exclusions (
+  key TEXT PRIMARY KEY,
+  motivo TEXT NOT NULL,
+  lead_id INTEGER,
+  created_by INTEGER,
+  created_at INTEGER NOT NULL
+);
+
+-- Envios (1:1, feitos por uma pessoa): base do limite diário.
+CREATE TABLE IF NOT EXISTS funnel_sends (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  lead_id INTEGER NOT NULL,
+  user_id INTEGER NOT NULL,
+  dia TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('primeira','followup')),
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_funnel_sends_day ON funnel_sends(user_id, dia);
+
 CREATE TABLE IF NOT EXISTS interactions (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   lead_id INTEGER NOT NULL REFERENCES leads(id) ON DELETE CASCADE,
@@ -181,7 +256,8 @@ const g = globalThis as Global;
 
 function makeClient(): Client {
   // Na Vercel, a integração Turso define TURSO_DATABASE_URL / TURSO_AUTH_TOKEN.
-  const url = process.env.TURSO_DATABASE_URL || process.env.DATABASE_URL || "file:data/leadradar.db";
+  // Sem BD configurada na Vercel (sistema de ficheiros só de leitura), usa /tmp: dados TEMPORÁRIOS (a UI avisa).
+  const url = process.env.TURSO_DATABASE_URL || process.env.DATABASE_URL || (process.env.VERCEL ? "file:/tmp/leadradar-funil.db" : "file:data/leadradar.db");
   if (url.startsWith("file:")) {
     const file = url.slice("file:".length);
     fs.mkdirSync(path.dirname(path.resolve(file)), { recursive: true });
@@ -248,6 +324,9 @@ async function ensureOwner(client: Client) {
     args: [name, email],
   });
 }
+
+/** true quando a BD vive em /tmp (Vercel sem Turso): os dados perdem-se quando o servidor recicla. */
+export const isTemporaryDb = () => !process.env.TURSO_DATABASE_URL && !process.env.DATABASE_URL && !!process.env.VERCEL;
 
 export async function db(): Promise<Client> {
   if (!g.__leadradarDb) g.__leadradarDb = makeClient();

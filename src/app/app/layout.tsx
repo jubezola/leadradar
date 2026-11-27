@@ -5,14 +5,14 @@ import { Nav } from "@/components/Nav";
 import { requireUser } from "@/lib/auth";
 import { logoutAction } from "@/app/actions";
 import { DailyLimitWidget } from "@/components/DailyLimitWidget";
-import { DAILY_WHATSAPP_LIMIT } from "@/lib/constants";
-import { whatsappSentToday } from "@/lib/services";
+import { getFunnelSettings, sendsToday } from "@/lib/funnel";
 import { getSetting, SETTING_KEYS } from "@/lib/settings";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const user = await requireUser();
   const isOwner = user.role === "owner";
-  const sentToday = await whatsappSentToday(user.id);
+  const sentToday = await sendsToday(user.id);
+  const { limite_diario } = await getFunnelSettings();
   const demo = !(await getSetting(SETTING_KEYS.googlePlaces));
 
   const userBox = (
@@ -66,7 +66,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         </div>
       )}
 
-      <DailyLimitWidget sent={sentToday} limit={DAILY_WHATSAPP_LIMIT} />
+      <DailyLimitWidget sent={sentToday} limit={limite_diario} />
 
       <main className="mx-auto max-w-7xl px-4 py-6 md:px-8 md:py-10">{children}</main>
     </div>

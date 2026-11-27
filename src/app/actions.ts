@@ -30,7 +30,8 @@ import {
 import { generateMessage, type Channel, type Locale } from "@/lib/ai";
 import { findPreviousSearch, staleContactIds } from "@/lib/contacts";
 import { getSetting, setSetting, SETTING_KEYS } from "@/lib/settings";
-import { DAILY_WHATSAPP_LIMIT, STAGE_IDS, stageLabel, type Stage } from "@/lib/constants";
+import { STAGE_IDS, stageLabel, type Stage } from "@/lib/constants";
+import { getFunnelSettings } from "@/lib/funnel";
 import { ANY_NICHE, isAnyNiche } from "@/lib/niche";
 import { COUNTRIES, parseCountry, type Country } from "@/lib/country";
 
@@ -180,6 +181,7 @@ export async function markContactedAction(input: { businessId: number; channel: 
     return { error: "Esta empresa já está a ser trabalhada por outro membro da equipa." };
   }
   let sentToday = 0;
+  const DAILY_WHATSAPP_LIMIT = (await getFunnelSettings()).limite_diario;
   if (input.channel === "whatsapp") {
     const rows = await get<{ n: number; same: number }>(
       `SELECT COUNT(DISTINCT i.lead_id) AS n,
