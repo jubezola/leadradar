@@ -39,11 +39,11 @@ Sem chaves de API a app funciona em **modo demonstração** (empresas fictícias
 | `GOOGLE_PLACES_API_KEY` | Pesquisa real de empresas (Places API *New*) |
 | `PAGESPEED_API_KEY` | Opcional: velocidade real no celular ao reanalisar uma empresa |
 | `ANTHROPIC_API_KEY` | Mensagens escritas pela IA (modelo `claude-opus-5-5`) |
-| `DATABASE_URL` | Por defeito SQLite local (`file:data/leadradar.db`); aceita um URL `libsql://` (ex.: Turso) para produção |
+| `DATABASE_URL` | Ligação Postgres (ex.: Supabase → Project Settings → Database → *Transaction pooler*). Também lê `POSTGRES_URL`, que a integração Supabase da Vercel cria sozinha. Obrigatória. |
 
 ## Stack
 
-Next.js 16 (App Router, Server Actions) · React 19 · Tailwind CSS 4 · SQLite/libSQL · bcrypt · Anthropic SDK.
+Next.js 16 (App Router, Server Actions) · React 19 · Tailwind CSS 4 · Postgres (Supabase) · bcrypt · Anthropic SDK.
 
 ```
 src/

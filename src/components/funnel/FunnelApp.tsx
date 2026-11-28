@@ -15,7 +15,6 @@ type Boot = {
   user: { id: number; name: string; role: "owner" | "employee" };
   team: { id: number; name: string }[];
   settings: Settings;
-  temporario: boolean;
   googleKey: boolean;
   aiKey: boolean;
 };
@@ -310,12 +309,6 @@ export function FunnelApp({ boot }: { boot: Boot }) {
 
   return (
     <div className="space-y-6">
-      {boot.temporario && (
-        <p className="rounded-xl bg-warm-50 px-4 py-3 text-sm text-warm-700 ring-1 ring-inset ring-warm-100">
-          Base de dados temporária: os leads podem perder-se quando o servidor reinicia. Liga uma base Turso ao projeto na Vercel (Storage → Turso) para os guardar.
-        </p>
-      )}
-
       <div className="grid gap-6 xl:grid-cols-[420px_minmax(0,1fr)] xl:items-start">
         {/* ================= cartão do funil ================= */}
         <section

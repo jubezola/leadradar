@@ -358,7 +358,7 @@ export async function getSearchResults(searchId: number, f: ResultFilters = {}) 
   const order =
     f.sort === "rating" ? "b.rating DESC NULLS LAST" :
     f.sort === "reviews" ? "b.review_count DESC" :
-    f.sort === "name" ? "b.name COLLATE NOCASE ASC" :
+    f.sort === "name" ? "lower(b.name) ASC" :
     "s.score DESC NULLS LAST, b.review_count DESC";
   const limit = f.pageSize ? ` LIMIT ${Math.floor(f.pageSize)} OFFSET ${Math.max(0, ((f.page ?? 1) - 1) * f.pageSize)}` : "";
   return all<BusinessRow>(`${BUSINESS_SELECT} WHERE ${where.join(" AND ")} ORDER BY ${order}, b.id${limit}`, args);
@@ -526,7 +526,7 @@ export async function dashboardStats(user: User) {
   const hot = await all<BusinessRow>(
     `${BUSINESS_SELECT}
      WHERE l.id IS NULL ${own ? "" : "AND b.tenant_id IS NULL"} ${own ? "AND b.id IN (SELECT sr.business_id FROM search_results sr JOIN searches s ON s.id = sr.search_id WHERE s.user_id = ?)" : ""}
-     ORDER BY s.score DESC, b.review_count DESC LIMIT 6`,
+     ORDER BY s.score DESC NULLS LAST, b.review_count DESC LIMIT 6`,
     own ? [user.id] : [],
   );
   const followups = await all<LeadRow>(

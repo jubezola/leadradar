@@ -43,7 +43,7 @@ set("OWNER_EMAIL", email.trim().toLowerCase());
 set("OWNER_NAME", JSON.stringify(name));
 set("OWNER_PASSWORD_1_HASH_B64", b64(bcrypt.hashSync(password1, 12)));
 set("OWNER_PASSWORD_2_HASH_B64", b64(bcrypt.hashSync(password2, 12)));
-if (!env.get("DATABASE_URL")) set("DATABASE_URL", "file:data/leadradar.db");
+if (!env.get("DATABASE_URL")) set("DATABASE_URL", "postgres://USER:SENHA@HOST:5432/postgres");
 
 const out = order.map((k) => (env.has(k) ? `${k}=${env.get(k)}` : k)).join("\n");
 fs.writeFileSync(file, out.endsWith("\n") ? out : out + "\n");

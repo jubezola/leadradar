@@ -1,13 +1,18 @@
 import "server-only";
-import { createClient, type Client, type InValue } from "@libsql/client";
-import fs from "node:fs";
-import path from "node:path";
+import pg from "pg";
+import { AsyncLocalStorage } from "node:async_hooks";
+
+// Postgres (Supabase, Neon, local…). O SQL do projeto foi escrito em dialeto SQLite; `toPg` traduz o essencial
+// (placeholders, datetime/date('now'), INSERT OR IGNORE, LIKE, RETURNING id) para que as consultas fiquem iguais.
+
+pg.types.setTypeParser(20, (v) => Number(v)); // BIGINT / COUNT → number (timestamps em ms cabem em 2^53)
+pg.types.setTypeParser(1700, (v) => Number(v)); // NUMERIC (SUM) → number
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS users (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  id SERIAL PRIMARY KEY,
   name TEXT NOT NULL,
-  email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  email TEXT NOT NULL UNIQUE,
   password_hash TEXT,
   role TEXT NOT NULL CHECK (role IN ('owner','employee')),
   active INTEGER NOT NULL DEFAULT 1,
@@ -23,7 +28,7 @@ CREATE TABLE IF NOT EXISTS sessions (
 );
 
 CREATE TABLE IF NOT EXISTS login_attempts (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  id SERIAL PRIMARY KEY,
   key TEXT NOT NULL,
   success INTEGER NOT NULL,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
@@ -36,7 +41,7 @@ CREATE TABLE IF NOT EXISTS settings (
 );
 
 CREATE TABLE IF NOT EXISTS searches (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  id SERIAL PRIMARY KEY,
   user_id INTEGER NOT NULL REFERENCES users(id),
   niche TEXT NOT NULL,
   city TEXT NOT NULL,
@@ -46,7 +51,7 @@ CREATE TABLE IF NOT EXISTS searches (
 );
 
 CREATE TABLE IF NOT EXISTS businesses (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  id SERIAL PRIMARY KEY,
   place_id TEXT NOT NULL UNIQUE,
   name TEXT NOT NULL,
   address TEXT,
@@ -54,7 +59,7 @@ CREATE TABLE IF NOT EXISTS businesses (
   niche TEXT,
   phone TEXT,
   website TEXT,
-  rating REAL,
+  rating DOUBLE PRECISION,
   review_count INTEGER NOT NULL DEFAULT 0,
   category TEXT,
   maps_url TEXT,
@@ -89,7 +94,7 @@ CREATE TABLE IF NOT EXISTS scores (
 );
 
 CREATE TABLE IF NOT EXISTS messages (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  id SERIAL PRIMARY KEY,
   business_id INTEGER NOT NULL REFERENCES businesses(id) ON DELETE CASCADE,
   user_id INTEGER NOT NULL REFERENCES users(id),
   channel TEXT NOT NULL CHECK (channel IN ('whatsapp','email')),
@@ -101,19 +106,19 @@ CREATE TABLE IF NOT EXISTS messages (
 );
 
 CREATE TABLE IF NOT EXISTS leads (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  id SERIAL PRIMARY KEY,
   business_id INTEGER NOT NULL UNIQUE REFERENCES businesses(id) ON DELETE CASCADE,
   assigned_to INTEGER REFERENCES users(id),
   stage TEXT NOT NULL CHECK (stage IN ('contactado','respondeu','reuniao','proposta','ganho','perdido')),
   next_followup TEXT,
-  deal_value REAL,
+  deal_value DOUBLE PRECISION,
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
 -- Vendas de assinaturas: o cliente paga por IBAN (EUR) ou PIX (BRL) e envia o comprovativo.
 CREATE TABLE IF NOT EXISTS orders (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  id SERIAL PRIMARY KEY,
   reference TEXT NOT NULL UNIQUE,
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   plan TEXT NOT NULL,
@@ -139,12 +144,12 @@ CREATE INDEX IF NOT EXISTS idx_orders_proof ON orders(proof_sha256);
 CREATE TABLE IF NOT EXISTS order_proofs (
   order_id INTEGER PRIMARY KEY REFERENCES orders(id) ON DELETE CASCADE,
   mime TEXT NOT NULL,
-  data BLOB NOT NULL
+  data BYTEA NOT NULL
 );
 
 -- Registo de auditoria de cada passo de um pagamento.
 CREATE TABLE IF NOT EXISTS order_events (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  id SERIAL PRIMARY KEY,
   order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
   type TEXT NOT NULL,
   detail TEXT,
@@ -165,7 +170,7 @@ CREATE TABLE IF NOT EXISTS stripe_events (
 
 -- ===== Funil de prospeção (Encontradas → Escritas → Enviadas → Respostas) =====
 CREATE TABLE IF NOT EXISTS funnel_campaigns (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  id SERIAL PRIMARY KEY,
   user_id INTEGER NOT NULL REFERENCES users(id),
   niche TEXT NOT NULL,
   city TEXT NOT NULL,
@@ -180,15 +185,15 @@ CREATE TABLE IF NOT EXISTS funnel_campaigns (
   cursor INTEGER NOT NULL DEFAULT 0,
   total INTEGER,
   tentativas INTEGER NOT NULL DEFAULT 0,
-  lock_until INTEGER,
+  lock_until BIGINT,
   erro TEXT,
-  created_at INTEGER NOT NULL,
-  updated_at INTEGER NOT NULL
+  created_at BIGINT NOT NULL,
+  updated_at BIGINT NOT NULL
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_funnel_one_running ON funnel_campaigns(user_id) WHERE estado = 'a_correr';
 
 CREATE TABLE IF NOT EXISTS funnel_leads (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  id SERIAL PRIMARY KEY,
   campanha_id INTEGER NOT NULL REFERENCES funnel_campaigns(id),
   business_id INTEGER NOT NULL UNIQUE REFERENCES businesses(id),
   place_id TEXT NOT NULL UNIQUE,
@@ -202,18 +207,18 @@ CREATE TABLE IF NOT EXISTS funnel_leads (
   mensagem_origem TEXT CHECK (mensagem_origem IN ('ia','template','editada')),
   variante INTEGER NOT NULL DEFAULT 0,
   falha_escrita TEXT,
-  escrita_lock INTEGER,
+  escrita_lock BIGINT,
   canal TEXT CHECK (canal IN ('whatsapp','chamada')),
-  enviada_em INTEGER,
+  enviada_em BIGINT,
   enviada_por INTEGER REFERENCES users(id),
-  respondida_em INTEGER,
+  respondida_em BIGINT,
   nota TEXT,
-  followup_em INTEGER,
+  followup_em BIGINT,
   invalido INTEGER NOT NULL DEFAULT 0,
   excluida INTEGER NOT NULL DEFAULT 0,
   atribuida_a INTEGER NOT NULL REFERENCES users(id),
-  created_at INTEGER NOT NULL,
-  updated_at INTEGER NOT NULL
+  created_at BIGINT NOT NULL,
+  updated_at BIGINT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_funnel_leads_camp ON funnel_leads(campanha_id, etapa);
 CREATE INDEX IF NOT EXISTS idx_funnel_leads_owner ON funnel_leads(atribuida_a, etapa);
@@ -224,22 +229,22 @@ CREATE TABLE IF NOT EXISTS funnel_exclusions (
   motivo TEXT NOT NULL,
   lead_id INTEGER,
   created_by INTEGER,
-  created_at INTEGER NOT NULL
+  created_at BIGINT NOT NULL
 );
 
 -- Envios (1:1, feitos por uma pessoa): base do limite diário.
 CREATE TABLE IF NOT EXISTS funnel_sends (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  id SERIAL PRIMARY KEY,
   lead_id INTEGER NOT NULL,
   user_id INTEGER NOT NULL,
   dia TEXT NOT NULL,
   kind TEXT NOT NULL CHECK (kind IN ('primeira','followup')),
-  created_at INTEGER NOT NULL
+  created_at BIGINT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_funnel_sends_day ON funnel_sends(user_id, dia);
 
 CREATE TABLE IF NOT EXISTS interactions (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  id SERIAL PRIMARY KEY,
   lead_id INTEGER NOT NULL REFERENCES leads(id) ON DELETE CASCADE,
   user_id INTEGER NOT NULL REFERENCES users(id),
   type TEXT NOT NULL CHECK (type IN ('note','stage','message','assign')),
@@ -248,112 +253,160 @@ CREATE TABLE IF NOT EXISTS interactions (
 );
 `;
 
-type Global = typeof globalThis & {
-  __leadradarDb?: Client;
-  __leadradarReady?: Promise<void>;
-};
+/** Colunas acrescentadas depois da 1.ª versão (idempotente). */
+const MIGRATIONS = `ALTER TABLE searches ADD COLUMN IF NOT EXISTS country TEXT NOT NULL DEFAULT 'PT';
+ALTER TABLE businesses ADD COLUMN IF NOT EXISTS country TEXT NOT NULL DEFAULT 'PT';
+ALTER TABLE businesses ADD COLUMN IF NOT EXISTS tenant_id INTEGER;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'team';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS plan TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS country TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS paid_until TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS provisional_until TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS signup_ip TEXT;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS provider TEXT;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS provider_ref TEXT;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS provider_data TEXT;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS provider_started_at TEXT;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS paid_at TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS stripe_customer_id TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS stripe_subscription_id TEXT;
+ALTER TABLE businesses ADD COLUMN IF NOT EXISTS business_status TEXT;
+ALTER TABLE businesses ADD COLUMN IF NOT EXISTS verified_at TEXT;`;
+
+const SERIAL_TABLES = new Set([
+  "users", "searches", "businesses", "leads", "messages", "interactions", "orders", "order_events", "login_attempts",
+  "funnel_campaigns", "funnel_leads", "funnel_sends",
+]);
+const NOW_TS = `to_char(now() at time zone 'utc', 'YYYY-MM-DD HH24:MI:SS')`;
+
+/** Traduz SQL em dialeto SQLite para Postgres. */
+export function toPg(sqlIn: string): string {
+  let s = sqlIn;
+  s = s.replace(/datetime\('now',\s*\?\)/g, `to_char((now() at time zone 'utc') + (?)::interval, 'YYYY-MM-DD HH24:MI:SS')`);
+  s = s.replace(/datetime\('now',\s*'([^']+)'\)/g, (_m, i) => `to_char((now() at time zone 'utc') + interval '${i}', 'YYYY-MM-DD HH24:MI:SS')`);
+  s = s.replace(/datetime\('now'\)/g, NOW_TS);
+  s = s.replace(/date\('now',\s*'([^']+)'\)/g, (_m, i) => `to_char((now() at time zone 'utc') + interval '${i}', 'YYYY-MM-DD')`);
+  s = s.replace(/date\('now'\)/g, `to_char(now() at time zone 'utc', 'YYYY-MM-DD')`);
+  s = s.replace(/\bdate\(([A-Za-z_][A-Za-z0-9_.]*)\)/g, "substr($1, 1, 10)");
+  let ignore = false;
+  s = s.replace(/INSERT OR IGNORE INTO/i, () => { ignore = true; return "INSERT INTO"; });
+  s = s.replace(/(^|[^A-Za-z_])LIKE\b/g, "$1ILIKE");
+  s = s.trim().replace(/;$/, "");
+  if (ignore) s += " ON CONFLICT DO NOTHING";
+  const ins = s.match(/^INSERT INTO\s+([a-z_]+)/i);
+  if (ins && SERIAL_TABLES.has(ins[1].toLowerCase()) && !/\bRETURNING\b/i.test(s)) s += " RETURNING id";
+  // ? → $n (ignorando o que está entre aspas simples)
+  let out = "", n = 0, q = false;
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (c === "'") q = !q;
+    out += c === "?" && !q ? `$${++n}` : c;
+  }
+  return out;
+}
+
+type Global = typeof globalThis & { __lrPool?: pg.Pool; __lrReady?: Promise<void> };
 const g = globalThis as Global;
+const als = new AsyncLocalStorage<pg.PoolClient>();
 
-function makeClient(): Client {
-  // Na Vercel, a integração Turso define TURSO_DATABASE_URL / TURSO_AUTH_TOKEN.
-  // Sem BD configurada na Vercel (sistema de ficheiros só de leitura), usa /tmp: dados TEMPORÁRIOS (a UI avisa).
-  const url = process.env.TURSO_DATABASE_URL || process.env.DATABASE_URL || (process.env.VERCEL ? "file:/tmp/leadradar-funil.db" : "file:data/leadradar.db");
-  if (url.startsWith("file:")) {
-    const file = url.slice("file:".length);
-    fs.mkdirSync(path.dirname(path.resolve(file)), { recursive: true });
+function makePool(): pg.Pool {
+  const raw = process.env.DATABASE_URL || process.env.POSTGRES_URL || process.env.POSTGRES_PRISMA_URL;
+  if (!raw) {
+    throw new Error("Falta a base de dados: define DATABASE_URL (ligação Postgres, ex.: Supabase) nas variáveis de ambiente.");
   }
-  return createClient({
-    url,
-    authToken: process.env.TURSO_AUTH_TOKEN || process.env.DATABASE_AUTH_TOKEN || undefined,
+  const u = new URL(raw);
+  const local = ["localhost", "127.0.0.1", "::1"].includes(u.hostname);
+  // O `sslmode` do URL passaria a validar o certificado; a Supabase usa uma CA própria, por isso trata-se à parte.
+  u.searchParams.delete("sslmode");
+  u.searchParams.delete("supa");
+  return new pg.Pool({
+    connectionString: u.toString(),
+    max: process.env.VERCEL ? 3 : 10,
+    idleTimeoutMillis: 10_000,
+    connectionTimeoutMillis: 10_000,
+    ssl: local ? false : { rejectUnauthorized: false },
   });
 }
 
-/** Colunas acrescentadas depois da 1.ª versão (o SQLite não tem "ADD COLUMN IF NOT EXISTS"). */
-const MIGRATIONS: Array<{ table: string; column: string; ddl: string }> = [
-  { table: "searches", column: "country", ddl: "ALTER TABLE searches ADD COLUMN country TEXT NOT NULL DEFAULT 'PT'" },
-  { table: "businesses", column: "country", ddl: "ALTER TABLE businesses ADD COLUMN country TEXT NOT NULL DEFAULT 'PT'" },
-  // Empresas encontradas por um assinante ficam só dele (NULL = dono e equipa).
-  { table: "businesses", column: "tenant_id", ddl: "ALTER TABLE businesses ADD COLUMN tenant_id INTEGER" },
-  // Assinantes: contas 'employee' com kind = 'customer', isoladas da equipa do dono.
-  { table: "users", column: "kind", ddl: "ALTER TABLE users ADD COLUMN kind TEXT NOT NULL DEFAULT 'team'" },
-  { table: "users", column: "plan", ddl: "ALTER TABLE users ADD COLUMN plan TEXT" },
-  { table: "users", column: "country", ddl: "ALTER TABLE users ADD COLUMN country TEXT" },
-  { table: "users", column: "paid_until", ddl: "ALTER TABLE users ADD COLUMN paid_until TEXT" },
-  { table: "users", column: "provisional_until", ddl: "ALTER TABLE users ADD COLUMN provisional_until TEXT" },
-  { table: "users", column: "signup_ip", ddl: "ALTER TABLE users ADD COLUMN signup_ip TEXT" },
-  // Pagamento automático: 'mbway' (ifthenpay) ou 'mercadopago' (PIX). NULL = manual (IBAN/PIX com comprovativo).
-  { table: "orders", column: "provider", ddl: "ALTER TABLE orders ADD COLUMN provider TEXT" },
-  { table: "orders", column: "provider_ref", ddl: "ALTER TABLE orders ADD COLUMN provider_ref TEXT" },
-  { table: "orders", column: "provider_data", ddl: "ALTER TABLE orders ADD COLUMN provider_data TEXT" },
-  { table: "orders", column: "provider_started_at", ddl: "ALTER TABLE orders ADD COLUMN provider_started_at TEXT" },
-  { table: "orders", column: "paid_at", ddl: "ALTER TABLE orders ADD COLUMN paid_at TEXT" },
-  // Stripe (assinatura com renovação automática)
-  { table: "users", column: "stripe_customer_id", ddl: "ALTER TABLE users ADD COLUMN stripe_customer_id TEXT" },
-  { table: "users", column: "stripe_subscription_id", ddl: "ALTER TABLE users ADD COLUMN stripe_subscription_id TEXT" },
-  // Re-verificação dos contactos: estado da empresa na Google e quando foi confirmado pela última vez.
-  { table: "businesses", column: "business_status", ddl: "ALTER TABLE businesses ADD COLUMN business_status TEXT" },
-  { table: "businesses", column: "verified_at", ddl: "ALTER TABLE businesses ADD COLUMN verified_at TEXT" },
-];
-
-async function migrate(client: Client) {
-  for (const m of MIGRATIONS) {
-    const cols = await client.execute(`PRAGMA table_info(${m.table})`);
-    if (!cols.rows.some((r) => r.name === m.column)) await client.execute(m.ddl);
+async function init(pool: pg.Pool) {
+  const c = await pool.connect();
+  try {
+    await c.query("BEGIN");
+    await c.query("SELECT pg_advisory_xact_lock(7243001)"); // vários arranques em simultâneo não colidem
+    await c.query(toPg(SCHEMA));
+    await c.query(MIGRATIONS);
+    await c.query("CREATE INDEX IF NOT EXISTS idx_businesses_tenant ON businesses(tenant_id)");
+    await c.query("CREATE INDEX IF NOT EXISTS idx_orders_provider_ref ON orders(provider, provider_ref)");
+    await c.query("CREATE INDEX IF NOT EXISTS idx_users_stripe_sub ON users(stripe_subscription_id)");
+    await c.query("CREATE INDEX IF NOT EXISTS idx_users_stripe_cus ON users(stripe_customer_id)");
+    const email = process.env.OWNER_EMAIL?.trim().toLowerCase();
+    if (email) {
+      await c.query(
+        `INSERT INTO users (name, email, role) VALUES ($1, $2, 'owner') ON CONFLICT (email) DO UPDATE SET role = 'owner', active = 1`,
+        [process.env.OWNER_NAME?.trim() || "Dono", email],
+      );
+    }
+    await c.query("COMMIT");
+  } catch (e) {
+    await c.query("ROLLBACK").catch(() => {});
+    throw e;
+  } finally {
+    c.release();
   }
 }
 
-async function init(client: Client) {
-  await client.execute("PRAGMA foreign_keys = ON");
-  await client.executeMultiple(SCHEMA);
-  await migrate(client);
-  await client.execute("CREATE INDEX IF NOT EXISTS idx_businesses_tenant ON businesses(tenant_id)");
-  await client.execute("CREATE INDEX IF NOT EXISTS idx_orders_provider_ref ON orders(provider, provider_ref)");
-  await client.execute("CREATE INDEX IF NOT EXISTS idx_users_stripe_sub ON users(stripe_subscription_id)");
-  await client.execute("CREATE INDEX IF NOT EXISTS idx_users_stripe_cus ON users(stripe_customer_id)");
-  await ensureOwner(client);
-}
-
-/** Garante que existe a linha do dono (as senhas ficam fora da BD, em variáveis de ambiente). */
-async function ensureOwner(client: Client) {
-  const email = process.env.OWNER_EMAIL?.trim();
-  if (!email) return;
-  const name = process.env.OWNER_NAME?.trim() || "Dono";
-  await client.execute({
-    sql: `INSERT INTO users (name, email, role) VALUES (?, ?, 'owner')
-          ON CONFLICT(email) DO UPDATE SET role = 'owner', active = 1`,
-    args: [name, email],
-  });
-}
-
-/** true quando a BD vive em /tmp (Vercel sem Turso): os dados perdem-se quando o servidor recicla. */
-export const isTemporaryDb = () => !process.env.TURSO_DATABASE_URL && !process.env.DATABASE_URL && !!process.env.VERCEL;
-
-export async function db(): Promise<Client> {
-  if (!g.__leadradarDb) g.__leadradarDb = makeClient();
-  if (!g.__leadradarReady) g.__leadradarReady = init(g.__leadradarDb);
-  await g.__leadradarReady;
-  return g.__leadradarDb;
+export async function db(): Promise<pg.Pool> {
+  if (!g.__lrPool) g.__lrPool = makePool();
+  if (!g.__lrReady) g.__lrReady = init(g.__lrPool).catch((e) => { g.__lrReady = undefined; throw e; });
+  await g.__lrReady;
+  return g.__lrPool;
 }
 
 export type Row = Record<string, unknown>;
+export type InValue = string | number | boolean | null | bigint | Date | Buffer;
+
+async function exec(sql: string, args: InValue[]) {
+  const pool = await db();
+  return (als.getStore() ?? pool).query(toPg(sql), args as unknown[]);
+}
 
 export async function all<T = Row>(sql: string, args: InValue[] = []): Promise<T[]> {
-  const res = await (await db()).execute({ sql, args });
-  return res.rows.map((r) => ({ ...r }) as T);
+  return (await exec(sql, args)).rows as T[];
 }
 
 export async function get<T = Row>(sql: string, args: InValue[] = []): Promise<T | undefined> {
-  const rows = await all<T>(sql, args);
-  return rows[0];
+  return (await all<T>(sql, args))[0];
 }
 
 export async function run(sql: string, args: InValue[] = []) {
-  const res = await (await db()).execute({ sql, args });
-  return { lastId: Number(res.lastInsertRowid ?? 0), changes: res.rowsAffected };
+  const res = await exec(sql, args);
+  return { lastId: Number(res.rows?.[0]?.id ?? 0), changes: res.rowCount ?? 0 };
 }
 
-/** Várias escritas num só pedido à base de dados (importante com uma BD remota, como a Turso). */
+/** Executa várias instruções numa só transação. As funções all/get/run usam-na automaticamente. */
+export async function withTx<T>(fn: () => Promise<T>): Promise<T> {
+  if (als.getStore()) return fn();
+  const pool = await db();
+  const c = await pool.connect();
+  try {
+    await c.query("BEGIN");
+    const r = await als.run(c, fn);
+    await c.query("COMMIT");
+    return r;
+  } catch (e) {
+    await c.query("ROLLBACK").catch(() => {});
+    throw e;
+  } finally {
+    c.release();
+  }
+}
+
+/** Bloqueio de transação por chave (serializa ações da mesma pessoa, também entre instâncias). */
+export async function advisoryLock(key: number) {
+  await exec("SELECT pg_advisory_xact_lock(4317, ?)", [key]);
+}
+
 export async function batch(stmts: Array<{ sql: string; args: InValue[] }>) {
   if (!stmts.length) return;
-  await (await db()).batch(stmts, "write");
+  await withTx(async () => { for (const s of stmts) await exec(s.sql, s.args); });
 }

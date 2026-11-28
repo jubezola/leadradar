@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { requireUser } from "@/lib/auth";
-import { all, get, isTemporaryDb, run } from "@/lib/db";
+import { all, get, run } from "@/lib/db";
 import {
   cancelCampaign, FunnelError, funnelStats, getFunnelSettings, leadAction, listCampaigns, listFunnelLeads, loadLead,
   rewriteWithAi, saveFunnelSettings, searchStep, startCampaign, writeStep, type Action, type LeadQuery, type Scope,
@@ -38,7 +38,6 @@ export async function funnelBootstrap() {
       user: { id: user.id, name: user.name, role: user.role },
       team: team.map((t) => ({ id: Number(t.id), name: t.name })),
       settings: await getFunnelSettings(),
-      temporario: isTemporaryDb(),
       googleKey: !!(await getSetting(SETTING_KEYS.googlePlaces)),
       aiKey: !!(await getSetting(SETTING_KEYS.anthropic)),
     };

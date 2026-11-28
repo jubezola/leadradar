@@ -1,6 +1,5 @@
 import "server-only";
-import type { InValue } from "@libsql/client";
-import { all, db, get, run } from "./db";
+import { advisoryLock, all, db, get, run, withTx, type InValue } from "./db";
 import type { User } from "./auth";
 import { runSearch, ensureLead, logInteraction, OPEN_SQL } from "./services";
 import { socialPlatformOf } from "./diagnose";
@@ -144,7 +143,7 @@ export async function searchStep(user: User, id: number) {
       } catch (e) {
         const tries = c0.tentativas + 1;
         await run(
-          `UPDATE funnel_campaigns SET tentativas = ?, estado = CASE WHEN ? >= 3 THEN 'erro' ELSE estado END, erro = ?, updated_at = ? WHERE id = ? AND estado = 'a_correr'`,
+          `UPDATE funnel_campaigns SET tentativas = ?, estado = CASE WHEN CAST(? AS INTEGER) >= 3 THEN 'erro' ELSE estado END, erro = ?, updated_at = ? WHERE id = ? AND estado = 'a_correr'`,
           [tries, tries, String((e as Error).message || e).slice(0, 300), Date.now(), id],
         );
       }
@@ -177,7 +176,7 @@ export async function searchStep(user: User, id: number) {
     const done = rows.length < BATCH;
     await run(
       `UPDATE funnel_campaigns SET cursor = cursor + ?, ignoradas = ignoradas + ?, invalidas = invalidas + ?, com_site = com_site + ?,
-         estado = CASE WHEN ? = 1 THEN 'concluida' ELSE estado END, updated_at = ? WHERE id = ? AND estado = 'a_correr'`,
+         estado = CASE WHEN CAST(? AS INTEGER) = 1 THEN 'concluida' ELSE estado END, updated_at = ? WHERE id = ? AND estado = 'a_correr'`,
       [rows.length, ignoradas, invalidas, comSite, done ? 1 : 0, ts, id],
     );
     return (await loadCampaign(user, id));
@@ -330,15 +329,15 @@ export async function funnelStats(user: User, q: Scope) {
   const w = where.length ? `WHERE ${where.join(" AND ")}` : "";
   const r = await get<Record<string, number>>(
     `SELECT COUNT(*) AS encontradas,
-       COALESCE(SUM(etapa IN ('escrita','enviada','respondida')), 0) AS escritas,
-       COALESCE(SUM(etapa IN ('enviada','respondida')), 0) AS enviadas,
-       COALESCE(SUM(etapa = 'respondida'), 0) AS respostas,
-       COALESCE(SUM(resultado = 'reuniao'), 0) AS reunioes,
-       COALESCE(SUM(resultado = 'interessado'), 0) AS interessados,
-       COALESCE(SUM(etapa = 'encontrada' AND falha_escrita IS NULL AND invalido = 0 AND excluida = 0), 0) AS por_escrever,
-       COALESCE(SUM(etapa = 'encontrada' AND falha_escrita IS NOT NULL), 0) AS falhas_escrita,
-       COALESCE(SUM(etapa = 'escrita' AND invalido = 0 AND excluida = 0), 0) AS fila_envio,
-       COALESCE(SUM(etapa = 'enviada' AND followup_em IS NULL AND excluida = 0 AND enviada_em <= ?), 0) AS followups
+       COUNT(*) FILTER (WHERE etapa IN ('escrita','enviada','respondida')) AS escritas,
+       COUNT(*) FILTER (WHERE etapa IN ('enviada','respondida')) AS enviadas,
+       COUNT(*) FILTER (WHERE etapa = 'respondida') AS respostas,
+       COUNT(*) FILTER (WHERE resultado = 'reuniao') AS reunioes,
+       COUNT(*) FILTER (WHERE resultado = 'interessado') AS interessados,
+       COUNT(*) FILTER (WHERE etapa = 'encontrada' AND falha_escrita IS NULL AND invalido = 0 AND excluida = 0) AS por_escrever,
+       COUNT(*) FILTER (WHERE etapa = 'encontrada' AND falha_escrita IS NOT NULL) AS falhas_escrita,
+       COUNT(*) FILTER (WHERE etapa = 'escrita' AND invalido = 0 AND excluida = 0) AS fila_envio,
+       COUNT(*) FILTER (WHERE etapa = 'enviada' AND followup_em IS NULL AND excluida = 0 AND enviada_em <= ?) AS followups
      FROM funnel_leads l ${w}`,
     [Date.now() - s.dias_followup * DAY, ...args],
   );
@@ -401,13 +400,10 @@ async function set(id: number, fields: Record<string, InValue>) {
 
 const STAGE_OF: Record<Resultado, "respondeu" | "reuniao" | "perdido"> = { interessado: "respondeu", reuniao: "reuniao", sem_interesse: "perdido" };
 
-// As ações de cada pessoa são serializadas (evita ultrapassar o limite diário com cliques simultâneos).
-const queues = new Map<number, Promise<unknown>>();
+// As ações de cada pessoa correm numa transação com bloqueio por utilizador: dois cliques simultâneos (ou duas instâncias)
+// nunca ultrapassam o limite diário.
 function serial<T>(userId: number, fn: () => Promise<T>): Promise<T> {
-  const prev = queues.get(userId) ?? Promise.resolve();
-  const next = prev.then(fn, fn);
-  queues.set(userId, next.catch(() => {}));
-  return next;
+  return withTx(async () => { await advisoryLock(userId); return fn(); });
 }
 
 export type Action = "edit" | "send" | "respond" | "followup" | "exclude" | "invalid" | "undo" | "assign" | "regenerate" | "retry";

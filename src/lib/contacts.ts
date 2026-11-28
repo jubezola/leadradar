@@ -35,11 +35,11 @@ function whereFor(user: User, f: ContactFilters) {
     args.push(like, like, like, like);
   }
   if (f.niche) {
-    where.push(`b.niche = ? COLLATE NOCASE`);
+    where.push(`lower(b.niche) = lower(?)`);
     args.push(f.niche);
   }
   if (f.city) {
-    where.push(`b.city = ? COLLATE NOCASE`);
+    where.push(`lower(b.city) = lower(?)`);
     args.push(f.city);
   }
   if (f.status && STATUSES.includes(f.status)) {
@@ -75,7 +75,7 @@ function orderBy(sort: ContactFilters["sort"]) {
     case "reviews":
       return "b.review_count DESC";
     case "name":
-      return "b.name COLLATE NOCASE ASC";
+      return "lower(b.name) ASC";
     case "recent":
       return "b.updated_at DESC";
     default:
@@ -115,8 +115,8 @@ export async function contactsSummary(user: User) {
   const facets = async (col: "niche" | "city") =>
     (
       await all<{ v: string; n: number }>(
-        `SELECT b.${col} AS v, COUNT(*) AS n ${FROM} ${w.sql ? `${w.sql} AND` : "WHERE"} b.${col} IS NOT NULL
-         GROUP BY b.${col} COLLATE NOCASE ORDER BY n DESC LIMIT 200`,
+        `SELECT MIN(b.${col}) AS v, COUNT(*) AS n ${FROM} ${w.sql ? `${w.sql} AND` : "WHERE"} b.${col} IS NOT NULL
+         GROUP BY lower(b.${col}) ORDER BY n DESC LIMIT 200`,
         w.args,
       )
     ).map((x) => ({ value: x.v, count: Number(x.n) }));
@@ -149,7 +149,7 @@ export async function findPreviousSearch(user: User, niche: string, city: string
   const args = [niche.trim(), city.trim(), country];
   return get<{ id: number; result_count: number; created_at: string; user_name: string }>(
     `SELECT s.id, s.result_count, s.created_at, u.name AS user_name FROM searches s JOIN users u ON u.id = s.user_id
-     WHERE s.niche = ? COLLATE NOCASE AND s.city = ? COLLATE NOCASE AND s.country = ? AND s.result_count > 0
+     WHERE lower(s.niche) = lower(?) AND lower(s.city) = lower(?) AND s.country = ? AND s.result_count > 0
        AND s.created_at >= datetime('now', '-30 days')
        ${user.role === "owner" ? "AND u.kind = 'team'" : "AND s.user_id = ?"}
      ORDER BY s.id DESC LIMIT 1`,
